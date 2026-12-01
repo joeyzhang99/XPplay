@@ -150,10 +150,10 @@ class CarPlayMediaEngine(
         val port = screen.listen(
             object : ScreenStream.Listener by currentScreenListener(type, sink, isCurrent = { streams[streamKey] === screen }) {
                 override fun onClosed(cause: Throwable?) {
-                    Log.w(
-                        TAG,
-                        "screen stream ended type=$type reason=${cause?.message ?: "peer EOF"}",
-                    )
+                    // The reason says whether the iPhone closed the stream or XPplay could not read it (#1378).
+                    val reason = screen.endReason ?: (cause?.message ?: "peer EOF")
+                    Log.w(TAG, "screen stream ended type=$type reason=$reason")
+                    session.logDebug(StreamEndDiagnostics.screenStreamEnded(type, reason))
                     if (streams.remove(streamKey, screen)) {
                         sink.onScreenStreamActive(type, false)
                     }

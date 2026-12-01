@@ -1,3 +1,16 @@
+# XPplay 1.8.0 — 2026-12-01
+
+- 上游：DiPlay 11-22～11-30 合入 382 个提交（无新 Release，仍 v0.2.22）；xcertplay 无更新
+- AirPlay 监听地址回退（#1356）：一个地址族被内核拒绝时另一个继续服务，发布地址跟随实际监听；修掉 10-26 日志中的 secondary listener EADDRINUSE
+- 音乐时钟修正续修（#1177）：队列满不再冻结修正、溢出后积分项继续学习、测量结果进报告、RTP 重启期间不误判上限
+- TCP 对端健康检测补齐 Android 7（#1042 续），失败时报告卡在哪一步与 errno
+- 画面流结束原因进报告（#1378）：peer EOF / header / body / 尺寸越界 / 解密失败 / socket / receive / accept 分开，不含内容
+- iAP2 排队控制消息上限 64→1024（#1388 相关），避免 Wi-Fi 停顿后突发导致每 11-19 秒重连
+- 未同步：Wi-Fi 频道扫描器、iPhone 网络中继、启动选择 iPhone、启动器卡片、有线/NCM/BYD 系统、多语言
+- shared 1209 + common 1248 = 2457 单测 0 失败；三模块 lint 0 错误；versionCode 10800
+
+---
+
 # XPplay 1.7.0 — 2026-10-30
 
 - 上游：xcertplay 无更新（1.4.2）；DiPlay 发布 v0.2.22（10-28），同步其中 Display and touch 相关改动

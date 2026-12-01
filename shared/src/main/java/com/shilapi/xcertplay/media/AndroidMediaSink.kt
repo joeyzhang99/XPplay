@@ -1789,6 +1789,8 @@ private class AudioRenderer(
     private var inputQueued = 0
     private var inputDropped = 0
     private var droppedAtLastTrim = 0
+    private var discardedAtLastTrim = 0
+    private var trimMeasuredReportCount = 0
     private var headAtPlaybackStart = 0
     private var shortOpusPackets = 0
     private var decoderUnavailablePackets = 0
@@ -1796,6 +1798,10 @@ private class AudioRenderer(
     private var firstPcmLogged = false
     private val packetsReceived = AtomicInteger()
     private val packetsDropped = AtomicInteger()
+    /** Packets dropped because the queue was full. */
+    private val packetsDroppedTotal = AtomicInteger()
+    /** Stale packets the lag guard discarded. */
+    private val packetsDiscardedTotal = AtomicInteger()
     private val lastArrivalNs = AtomicLong()
     private val maxArrivalGapMs = AtomicLong()
     private val frameBytes = if (format.channels >= 2) 4 else 2
@@ -1853,6 +1859,7 @@ private class AudioRenderer(
             val removed = mediaLagGuard?.recover(queue, sample, AudioPacket::sample, now) ?: 0
             if (removed > 0) {
                 packetsDropped.addAndGet(removed)
+                packetsDiscardedTotal.addAndGet(removed)
                 if (lagRecoveryReports < MAX_REBUFFER_REPORTS) {
                     lagRecoveryReports++
                     report("Audio: stale media packet backlog recovered audioType=${format.audioType} " +
@@ -1861,7 +1868,10 @@ private class AudioRenderer(
             }
         }
         if (!started || !queue.offer(AudioPacket(rtp, sample, now))) {
-            if (started) packetsDropped.incrementAndGet()
+            if (started) {
+                packetsDropped.incrementAndGet()
+                packetsDroppedTotal.incrementAndGet()
+            }
             if (started && !droppedPacketsLogged) {
                 droppedPacketsLogged = true
                 Log.w(TAG, "audio queue full; dropping newest packets to bound latency")
@@ -2535,19 +2545,31 @@ private class AudioRenderer(
             ?: 0L
         val compressedPcmFrames = compressedRtpFrames * format.sampleRate /
             format.rtpClockRate.coerceAtLeast(1)
-        val dropped = packetsDropped.get() + inputDropped
-        if (dropped != droppedAtLastTrim) {
-            droppedAtLastTrim = dropped
-            trim.measureAgain()
+        // The lag guard cuts a second or more of queued music at once, which lowers the level for good: measure it
+        // again. A full queue or a busy decoder drops one packet at a time. Measuring again on each of those kept the
+        // trim at the slow rate it learned in a stall, so the queue stayed full and kept dropping (#1177).
+        val discarded = packetsDiscardedTotal.get()
+        if (discarded != discardedAtLastTrim) {
+            discardedAtLastTrim = discarded
+            trim.measureAgain(afterCut = true)
         }
         val head = track.playbackHeadPosition
+        val queuedFrames = bufferProgress.queuedBytes(head) / frameBytes
+        val dropped = packetsDroppedTotal.get()
+        if (dropped != droppedAtLastTrim) {
+            droppedAtLastTrim = dropped
+            // Across an RTP timestamp restart the waiting packets read as no time at all, and the track alone is not
+            // what overflowed: a target lowered to it would play music 1.5 % fast for a minute.
+            if (compressedRtpFrames > 0L || queue.size <= 1) trim.overflowed(queuedFrames + compressedPcmFrames)
+        }
         trim.sample(
-            queuedFrames = bufferProgress.queuedBytes(head) / frameBytes,
+            queuedFrames = queuedFrames,
             nowNs = now,
             compressedFrames = compressedPcmFrames,
             headMoving = head != headAtPlaybackStart,
             arrivedFrameNs = queuedFrameNsSince(trim.lastSampleNs, now),
         )
+        reportTrimMeasured(trim)
         val rate = trim.rateDue(now) ?: return
         val result = runCatching { track.setPlaybackRate(rate) }.getOrDefault(AudioTrack.ERROR)
         if (result != AudioTrack.SUCCESS) {
@@ -2556,6 +2578,19 @@ private class AudioRenderer(
             report("Audio: clock trim off audioType=${format.audioType} rate=$rate result=$result")
         } else {
             rateChangesThisWindow++
+        }
+    }
+
+    /**
+     * Once per measurement that ended: the level the trim steers to and whether late music at the start raised it,
+     * which the stats line cannot show (#1177). Its own line: the stats line is near the report's 700 characters.
+     */
+    private fun reportTrimMeasured(trim: MediaClockTrim) {
+        val measured = trim.takeMeasured() ?: return
+        if (trimMeasuredReportCount >= MAX_TRIM_MEASURED_REPORTS) return
+        trimMeasuredReportCount++
+        runCatching {
+            report(MediaClockTrimLines.measured(measured.targetFrames, measured.startFrames, measured.shortfallFrames))
         }
     }
 
@@ -2773,5 +2808,7 @@ private class AudioRenderer(
         const val DECODED_BUFFER_LOG_INTERVAL = 50
         const val MAX_REBUFFER_REPORTS = 5
         const val MAX_QUEUE_FULL_REPORTS = 5
+        /** A measurement follows each play() and each lag-guard cut; a stream that keeps rebuffering stops adding lines. */
+        const val MAX_TRIM_MEASURED_REPORTS = 10
     }
 }
