@@ -1,3 +1,13 @@
+# XPplay 1.8.1 — 2026-12-20
+
+- 安全：bplist 解码边界（对象数/计数/引用/深度/读取与 payload 预算，字典键必须为字符串）；RTSP 头部 16 KiB、正文 1 MiB 上限；TLV8 增量累积并限制单值 64 KiB/总分片 1024；iAP2 CSM 字符串拒绝内嵌 NUL
+- 隐私：报告脱敏补上带连字符的 iPhone UDID 与 connected=[设备名]；新增 neverExported 供入队前拒绝
+- 更新：只接受 https://github.com 下载地址、APK 名为纯文件名、跳过不完整 Release、校验和读取防卡死、版本号超长数字不抛异常
+- 诊断日志：区分关闭前/关闭后写入，关闭后保留最多 200 行收尾证据且只追加不轮转
+- versionCode 10801 / XPplay-V1.8.1；shared 1235 + common 1255 = 2490 单测 0 失败
+
+---
+
 # XPplay 1.8.0 — 2026-12-01
 
 - 上游：DiPlay 11-22～11-30 合入 382 个提交（无新 Release，仍 v0.2.22）；xcertplay 无更新

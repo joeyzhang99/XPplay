@@ -7,6 +7,7 @@ import java.io.File
 internal class SessionLogFile(val file: File) : Closeable {
     private val lock = Any()
     private var closed = false
+    private var lateLines = 0
     fun reset(header: String) = synchronized(lock) {
         if (!closed) {
             file.parentFile?.mkdirs()
@@ -17,7 +18,28 @@ internal class SessionLogFile(val file: File) : Closeable {
     }
     fun append(line: String) = synchronized(lock) {
         if (closed) return@synchronized
+        write(line)
+    }
+
+    /** Synchronous write for callers that are already off the hot path. */
+    fun appendNow(line: String) = synchronized(lock) {
+        if (!closed) write(line)
+    }
+
+    /**
+     * Like [appendNow], but also after [close]: teardown evidence that arrives once the CarPlay screen is gone
+     * (a scan pause released, a link handed back after a delay) still lands in this file, so the next report shows it.
+     * A newer screen may already own this path, so it only appends: it never rotates or truncates, and stays short.
+     */
+    fun appendAfterClose(line: String) = synchronized(lock) {
+        if (!closed) return@synchronized write(line)
+        if (lateLines >= MAX_LATE_LINES) return@synchronized
         val safe = DiagnosticRedactor.redact(line) ?: return@synchronized
+        if (runCatching { file.appendBytes((safe + "\n").toByteArray()) }.isSuccess) lateLines++
+    }
+
+    private fun write(line: String) {
+        val safe = DiagnosticRedactor.redact(line) ?: return
         runCatching {
             if (file.length() > MAX_BYTES) {
                 rotate()
@@ -25,7 +47,6 @@ internal class SessionLogFile(val file: File) : Closeable {
             }
             file.appendText(safe + "\n")
         }
-        Unit
     }
     private fun rotate() {
         if (!file.exists() || file.length() == 0L) return
@@ -45,6 +66,8 @@ internal class SessionLogFile(val file: File) : Closeable {
          * roughly six to seven hours on this head unit.
          */
         const val MAX_BYTES = 1024 * 1024L
+        /** Teardown evidence after close is a handful of lines; anything beyond this is noise. */
+        private const val MAX_LATE_LINES = 200
         private val ARCHIVE_NAMES = listOf("previous.log") + (2..7).map { "previous-$it.log" }
         val REPORT_NAMES = ARCHIVE_NAMES.reversed() + "diplay.log"
     }

@@ -140,4 +140,21 @@ class DiagnosticRedactorTest {
         for (line in lines) assertEquals(line, line, DiagnosticRedactor.redact(line))
         assertNull(DiagnosticRedactor.redact("airplay rx POST /pair-verify body=secret"))
     }
+
+    @Test
+    fun hyphenatedIphoneUdidIsRedacted() {
+        // The transport identifier line carries the iPhone USB serial in this dashed form.
+        val line = "wireless transport identifier=00008110-001E2C3A0123401E"
+        val redacted = DiagnosticRedactor.redact(line)
+        assertEquals("wireless transport identifier=[identifier]", redacted)
+    }
+
+    @Test
+    fun connectedBluetoothDeviceNamesAreRedactedAndAnEmptyListStays() {
+        assertEquals(
+            "car Bluetooth connected=[redacted]",
+            DiagnosticRedactor.redact("car Bluetooth connected=[iPhone von Zhang, AirPods]"),
+        )
+        assertEquals("car Bluetooth connected=[]", DiagnosticRedactor.redact("car Bluetooth connected=[]"))
+    }
 }

@@ -19,8 +19,8 @@ android {
         applicationId = "com.xpplay.app"
         minSdk = 25
         targetSdk = 37
-        versionCode = 10800 // X.X.X semantic: major*10000 + minor*100 + fix
-        versionName = "XPplay-V1.8.0"
+        versionCode = 10801 // X.X.X semantic: major*10000 + minor*100 + fix
+        versionName = "XPplay-V1.8.1"
 
     }
 
